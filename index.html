@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Inventario PRO v14</title>
+
+<style>
+:root{
+  --bg:#eaf4ff;
+  --card:#fff;
+  --text:#000;
+  --primary:#1e88e5;
+}
+
+body.dark{
+  --bg:#0f172a;
+  --card:#1e293b;
+  --text:#fff;
+  --primary:#3b82f6;
+}
+
+body{
+  margin:0;
+  font-family:system-ui;
+  background:var(--bg);
+  color:var(--text);
+}
+
+header{
+  background:var(--primary);
+  color:white;
+  padding:15px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+
+.container{ padding:10px; }
+
+.card{
+  background:var(--card);
+  padding:10px;
+  margin:10px 0;
+  border-radius:12px;
+  box-shadow:0 2px 8px rgba(0,0,0,0.15);
+}
+
+.row{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+}
+
+.item{ flex:1; }
+.qty{ width:60px; text-align:right; }
+
+button{
+  padding:10px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+  margin:3px;
+}
+
+.btn{ background:var(--primary); color:white; }
+.btn-green{ background:#22c55e; color:white; }
+
+.fab{
+  position:fixed;
+  bottom:20px;
+  right:20px;
+  width:60px;
+  height:60px;
+  border-radius:50%;
+  font-size:30px;
+  background:var(--primary);
+  color:white;
+}
+
+input{
+  padding:10px;
+  width:90%;
+  margin:5px 0;
+  border-radius:8px;
+  border:1px solid #ccc;
+}
+
+.title{
+  font-size:18px;
+  font-weight:bold;
+  margin:10px 0;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <button onclick="toggleLang()">🌐</button>
+  <button onclick="toggleTheme()">🌗</button>
+  <span id="appTitle">📦 PRO90</span>
+  <button id="shareBtn" onclick="shareList()" style="display:none;">📤</button>
+</header>
+
+<div class="container">
+
+<div id="login">
+  <input id="email" placeholder="Email"/>
+  <button class="btn" onclick="login()" id="btnLogin">Entrar</button>
+</div>
+
+<div id="creator" style="display:none;">
+  <button class="btn-green" onclick="crearLista()" id="btnNew">+ Lista</button>
+  <div id="listas"></div>
+</div>
+
+<div id="editor" style="display:none;"></div>
+<div id="viewer" style="display:none;"></div>
+
+</div>
+
+<button id="fab" class="fab" onclick="addItemQuick()">+</button>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+import { getDatabase, ref, set, onValue, push, remove, update } 
+from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAzYkCG7aMTJxH2NH-_xJ7utAtOV4jjcfU",
+  authDomain: "checklist-bb0f7.firebaseapp.com",
+  databaseURL: "https://checklist-bb0f7-default-rtdb.firebaseio.com",
+  projectId: "checklist-bb0f7",
+  storageBucket: "checklist-bb0f7.firebasestorage.app",
+  messagingSenderId: "606230877523",
+  appId: "1:606230877523:web:4b147af89d07c76f21bda6"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+let user="";
+let currentList=null;
+let role="viewer";
+let currentListName="";
+
+/* 🌐 LANGUAGE */
+let lang="es";
+
+const i18n={
+  es:{
+    login:"Entrar",
+    newList:"+ Lista",
+    email:"Email",
+    title:"📦 Inventario PRO",
+    addItem:"+",
+  },
+  en:{
+    login:"Login",
+    newList:"+ List",
+    email:"Email",
+    title:"📦 Inventory PRO",
+    addItem:"+",
+  }
+};
+
+function applyLang(){
+  document.getElementById("btnLogin").innerText=i18n[lang].login;
+  document.getElementById("btnNew").innerText=i18n[lang].newList;
+  document.getElementById("email").placeholder=i18n[lang].email;
+  document.getElementById("appTitle").innerText=i18n[lang].title;
+  document.getElementById("fab").innerText=i18n[lang].addItem;
+}
+
+window.toggleLang=()=>{
+  lang = lang==="es" ? "en" : "es";
+  applyLang();
+};
+
+applyLang();
+
+/* URL */
+const params = new URLSearchParams(location.search);
+const modo = params.get("modo");
+const idFromUrl = params.get("id");
+
+/* VIEW AUTO */
+if(modo==="view" && idFromUrl){
+
+  document.getElementById("login").style.display="none";
+  document.getElementById("creator").style.display="none";
+  document.getElementById("fab").style.display="none";
+  document.getElementById("shareBtn").style.display="none";
+
+  openViewer(idFromUrl);
+}
+
+/* THEME */
+window.toggleTheme=()=>{
+  document.body.classList.toggle("dark");
+}
+
+/* LOGIN */
+window.login=()=>{
+  user=document.getElementById("email").value;
+
+  document.getElementById("login").style.display="none";
+  document.getElementById("creator").style.display="block";
+
+  loadLists();
+}
+
+/* CREATE LIST */
+window.crearLista=()=>{
+  let name=prompt("Nombre lista");
+  if(!name) return;
+
+  let id=push(ref(db,"listas")).key;
+
+  set(ref(db,"listas/"+id),{
+    nombre:name,
+    creador:user,
+    items:{}
+  });
+}
+
+/* LOAD */
+function loadLists(){
+  onValue(ref(db,"listas"),snap=>{
+    let div=document.getElementById("listas");
+    div.innerHTML="";
+
+    snap.forEach(l=>{
+      div.innerHTML+=`
+        <div class="card">
+          <b>${l.val().nombre}</b><br/>
+          <button class="btn" onclick="openList('${l.key}')">Abrir</button>
+        </div>`;
+    });
+  });
+}
+
+/* OPEN */
+window.openList=(id)=>{
+  currentList=id;
+
+  onValue(ref(db,"listas/"+id),snap=>{
+    let data=snap.val();
+
+    currentListName=data.nombre;
+    document.getElementById("shareBtn").style.display="block";
+
+    if(data.creador===user){
+      role="creator";
+      openCreator(id);
+    }else{
+      role="viewer";
+      openViewer(id);
+    }
+  });
+}
+
+/* CREATOR */
+function openCreator(id){
+
+  document.getElementById("creator").style.display="none";
+  document.getElementById("viewer").style.display="none";
+  document.getElementById("editor").style.display="block";
+
+  document.getElementById("fab").style.display="block";
+
+  onValue(ref(db,"listas/"+id+"/items"),snap=>{
+    let html=`<div class="title">${currentListName}</div>`;
+
+    snap.forEach(i=>{
+      html+=`
+      <div class="card row">
+        <input value="${i.val().name}"
+        onchange="editName('${id}','${i.key}',this.value)"/>
+
+        <input class="qty"
+        value="${i.val().qty}"
+        onchange="editQty('${id}','${i.key}',this.value)"/>
+      </div>`;
+    });
+
+    document.getElementById("editor").innerHTML=html;
+  });
+}
+
+/* VIEW */
+function openViewer(id){
+
+  document.getElementById("viewer").style.display="block";
+
+  onValue(ref(db,"listas/"+id+"/items"),snap=>{
+    let html=`<div class="title">${currentListName}</div>`;
+
+    snap.forEach(i=>{
+      html+=`
+      <div class="card row">
+        <div class="item">${i.val().name}</div>
+        <div class="qty">${i.val().qty}</div>
+      </div>`;
+    });
+
+    document.getElementById("viewer").innerHTML=html;
+  });
+}
+
+/* EDIT */
+window.editName=(l,i,v)=>update(ref(db,"listas/"+l+"/items/"+i),{name:v});
+window.editQty=(l,i,v)=>update(ref(db,"listas/"+l+"/items/"+i),{qty:v});
+
+/* ADD */
+window.addItemQuick=()=>{
+  if(role!=="creator") return;
+
+  let name=prompt("Artículo");
+  let qty=prompt("Cantidad");
+
+  let id=push(ref(db,"listas/"+currentList+"/items")).key;
+
+  set(ref(db,"listas/"+currentList+"/items/"+id),{name,qty});
+}
+
+/* SHARE */
+window.shareList=()=>{
+  let link = location.origin + "?modo=view&id=" + currentList;
+
+  if(navigator.share){
+    navigator.share({title:currentListName,url:link});
+  }else{
+    window.open("https://wa.me/?text="+encodeURIComponent(link));
+  }
+}
+
+</script>
+
+</body>
+</html>
